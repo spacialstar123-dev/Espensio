@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Expensio</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;700&family=IBM+Plex+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    html,body{margin:0;padding:0;background:#080b14;min-height:100%;overflow-x:hidden;font-family:'IBM Plex Mono',monospace;}
+    #root{min-height:100vh;}
+    *{box-sizing:border-box;}
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+// ─── Hardcoded accounts ───────────────────────────────────────────────
+const SYSTEM_ACCOUNTS = {
+  "acc.manager":  { password: "1001", role: "manager" },
+  "dept.accounts":{ password: "5678", role: "accountant" },
+};
+
+
+function formatCurrency(n){
+  return "₹" + Number(n).toLocaleString("en-IN",{minimumFractionDigits:2});
+}
+function formatDateTime(iso){
+  return new Date(iso).toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"});
+}
+
+// ─── Storage helpers (localStorage keyed per-user for now) ─────────────
+function getStore(key){ try{ return JSON.parse(localStorage.getItem(key)||"null"); }catch{ return null; } }
+function setStore(key,val){ localStorage.setItem(key,JSON.stringify(val)); }
+
+// ══════════════════════════════════════════════════════════════════════
+//  LOGIN SCREEN
+// ══════════════════════════════════════════════════════════════════════
+function LoginScreen({ onLogin }){
+  const [mode, setMode]         = useState("login"); // login | create
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [phone, setPhone]       = useState("");
+  const [newUser, setNewUser]   = useState("");
+  const [newPass, setNewPass]   = useState("");
+  const [confirmPass, setConfirmPass] = useState("");
+  const [error, setError]       = useState("");
+  const [success, setSuccess]   = useState("");
+  const [shake, setShake]       = useState(false);
+  const [showPass, setShowPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+
+  const doShake = () => { setShake(true); setTimeout(()=>setShake(false),500); };
+
+  const handleLogin = () => {
+    setError("");
+    if(!username.trim()||!password.trim()){ setError("Enter username and password."); doShake(); return; }
+    const sys = SYSTEM_ACCOUNTS[username.trim().toLowerCase()];
+    if(sys && sys.password === password.trim()){
+      onLogin({ username: username.trim().toLowerCase(), role: sys.role, isSystem: true });
+      return;
+    }
+    const users = getStore("expensio_users") || {};
+    const u = users[username.trim().toLowerCase()];
+    if(u && u.password === password.trim()){
+      onLogin({ username: username.trim().toLowerCase(), role: "user", isSystem: false });
+      return;
+    }
+    setError("Invalid username or password.");
+    doShake();
+  };
+
+  const handleCreate = () => {
+    setError(""); setSuccess("");
+    if(!newUser.trim()||!newPass.trim()||!phone.trim()){ setError("All fields are required."); doShake(); return; }
+    if(newPass.trim() !== confirmPass.trim()){ setError("Passwords do not match."); doShake(); return; }
+    if(!/^[0-9]{10}$/.test(phone.trim())){ setError("Enter a valid 10-digit phone number."); doShake(); return; }
+    if(newPass.trim().length < 4){ setError("Password must be at least 4 characters."); doShake(); return; }
+    const key = newUser.trim().toLowerCase();
+    if(SYSTEM_ACCOUNTS[key]){ setError("Username not available."); doShake(); return; }
+    const users = getStore("expensio_users") || {};
+    if(users[key]){ setError("Username already taken. Please choose another."); doShake(); return; }
+    users[key] = { password: newPass.trim(), phone: phone.trim(), role: "user" };
+    setStore("expensio_users", users);
+    setSuccess("Account created! You can now log in.");
+    setNewUser(""); setNewPass(""); setConfirmPass(""); setPhone("");
+    setTimeout(()=>{ setMode("login"); setSuccess(""); },1800);
+  };
+
+  return (
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"linear-gradient(135deg,#080b14 0%,#0d1b2a 50%,#080b14 100%)",padding:"20px"}}>
+      <style>{`
+        @keyframes fadeUp{from{opacity:0;transform:translateY(24px);}to{opacity:1;transform:translateY(0);}}
+        @keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+        .login-box{animation:fadeUp 0.5s ease;}
+        .login-box.shake{animation:shake 0.4s ease;}
+        .l-inp{width:100%;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:13px 16px;border-radius:10px;font-family:'IBM Plex Mono',monospace;font-size:13px;outline:none;transition:border-color 0.2s;}
+        .l-inp:focus{border-color:#c9a84c;}
+        .l-inp::placeholder{color:rgba(255,255,255,0.2);}
+        .l-btn{width:100%;padding:14px;border:none;border-radius:10px;font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:2px;cursor:pointer;transition:all 0.2s;font-weight:500;}
+        .l-btn-primary{background:linear-gradient(135deg,#c9a84c,#a07830);color:#080b14;}
+        .l-btn-primary:hover{opacity:0.9;transform:translateY(-1px);}
+        .l-btn-ghost{background:transparent;color:rgba(255,255,255,0.4);border:1px solid rgba(255,255,255,0.1);}
+        .l-btn-ghost:hover{border-color:rgba(255,255,255,0.25);color:rgba(255,255,255,0.7);}
+        .inp-wrap{position:relative;}
+        .eye-btn{position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;color:rgba(255,255,255,0.3);cursor:pointer;font-size:15px;padding:4px;}
+        .eye-btn:hover{color:rgba(255,255,255,0.6);}
+        .tab-switch{display:flex;background:rgba(255,255,255,0.04);border-radius:8px;padding:3px;margin-bottom:28px;}
+        .tab-opt{flex:1;padding:9px;border:none;border-radius:6px;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1px;cursor:pointer;transition:all 0.2s;text-transform:uppercase;}
+      `}</style>
+
+      <div className={`login-box${shake?" shake":""}`} style={{width:"100%",maxWidth:400,background:"rgba(255,255,255,0.03)",backdropFilter:"blur(20px)",border:"1px solid rgba(255,255,255,0.08)",borderRadius:20,padding:"40px 36px",boxShadow:"0 40px 80px rgba(0,0,0,0.6)"}}>
+
+        {/* Logo */}
+        <div style={{textAlign:"center",marginBottom:32}}>
+          <div style={{fontSize:32,marginBottom:10}}>💼</div>
+          <h1 style={{fontFamily:"'Playfair Display',serif",color:"#c9a84c",fontSize:28,margin:0,letterSpacing:1}}>Expensio</h1>
+          <p style={{color:"rgba(255,255,255,0.3)",fontSize:11,marginTop:6,letterSpacing:3,textTransform:"uppercase"}}>Daily Finance Manager</p>
+        </div>
+
+        {/* Tab Switch */}
+        <div className="tab-switch">
+          {[["login","Sign In"],["create","Create Account"]].map(([m,label])=>(
+            <button key={m} className="tab-opt" onClick={()=>{setMode(m);setError("");setSuccess("");}}
+              style={{background:mode===m?"rgba(201,168,76,0.15)":"transparent", color:mode===m?"#c9a84c":"rgba(255,255,255,0.3)", border:mode===m?"1px solid rgba(201,168,76,0.3)":"1px solid transparent"}}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode==="login" && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            <div>
+              <label style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:2,textTransform:"uppercase",display:"block",marginBottom:7}}>Username</label>
+              <input className="l-inp" placeholder="Enter username" value={username} onChange={e=>{setUsername(e.target.value);setError("");}} onKeyDown={e=>e.key==="Enter"&&handleLogin()} autoComplete="username"/>
+            </div>
+            <div>
+              <label style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:2,textTransform:"uppercase",display:"block",marginBottom:7}}>Password</label>
+              <div className="inp-wrap">
+                <input className="l-inp" style={{paddingRight:42}} type={showPass?"text":"password"} placeholder="Enter password" value={password} onChange={e=>{setPassword(e.target.value);setError("");}} onKeyDown={e=>e.key==="Enter"&&handleLogin()} autoComplete="current-password"/>
+                <button className="eye-btn" onClick={()=>setShowPass(p=>!p)}>{showPass?"🙈":"👁"}</button>
+              </div>
+            </div>
+            {error && <p style={{color:"#f87171",fontSize:12,margin:0}}>{error}</p>}
+            <button className="l-btn l-btn-primary" style={{marginTop:6}} onClick={handleLogin}>SIGN IN</button>
+          </div>
+        )}
+
+        {mode==="create" && (
+          <div style={{display:"flex",flexDirection:"column",gap:14}}>
+            <div>
+              <label style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:2,textTransform:"uppercase",display:"block",marginBottom:7}}>Username</label>
+              <input className="l-inp" placeholder="Choose a username" value={newUser} onChange={e=>{setNewUser(e.target.value);setError("");}}/>
+            </div>
+            <div>
+              <label style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:2,textTransform:"uppercase",display:"block",marginBottom:7}}>Phone Number</label>
+              <input className="l-inp" placeholder="10-digit mobile number" type="tel" maxLength={10} value={phone} onChange={e=>{setPhone(e.target.value.replace(/\D/,""));setError("");}}/>
+            </div>
+            <div>
+              <label style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:2,textTransform:"uppercase",display:"block",marginBottom:7}}>Password</label>
+              <div className="inp-wrap">
+                <input className="l-inp" style={{paddingRight:42}} type={showNewPass?"text":"password"} placeholder="Create password" value={newPass} onChange={e=>{setNewPass(e.target.value);setError("");}}/>
+                <button className="eye-btn" onClick={()=>setShowNewPass(p=>!p)}>{showNewPass?"🙈":"👁"}</button>
+              </div>
+            </div>
+            <div>
+              <label style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:2,textTransform:"uppercase",display:"block",marginBottom:7}}>Confirm Password</label>
+              <input className="l-inp" type="password" placeholder="Repeat password" value={confirmPass} onChange={e=>{setConfirmPass(e.target.value);setError("");}} onKeyDown={e=>e.key==="Enter"&&handleCreate()}/>
+            </div>
+            {error   && <p style={{color:"#f87171",fontSize:12,margin:0}}>{error}</p>}
+            {success && <p style={{color:"#4ade80",fontSize:12,margin:0}}>{success}</p>}
+            <button className="l-btn l-btn-primary" style={{marginTop:6}} onClick={handleCreate}>CREATE ACCOUNT</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════
+//  MAIN APP
+// ══════════════════════════════════════════════════════════════════════
+function App(){
+  const [user, setUser]   = useState(null);
+  const [view, setView]   = useState("dashboard");
+
+  const [startingAmount, setStartingAmount] = useState(()=>{ const s=localStorage.getItem("exp_starting"); return s?parseFloat(s):0; });
+  const [startingSet, setStartingSet]       = useState(()=>!!localStorage.getItem("exp_starting_set"));
+  const [editingBalance, setEditingBalance] = useState(false);
+  const [balanceInput, setBalanceInput]     = useState("");
+
+  const [transactions, setTransactions] = useState(()=>{ try{return JSON.parse(localStorage.getItem("exp_txns")||"[]");}catch{return[];} });
+  const [txType, setTxType]       = useState("income");
+  const [amount, setAmount]       = useState("");
+  const [clientName, setClientName] = useState("");
+  const [memberName, setMemberName] = useState("");
+  const [expenseClient, setExpenseClient] = useState("");
+  const [note, setNote]           = useState("");
+  const [startInput, setStartInput] = useState("");
+  const [toast, setToast]         = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const showToast=(msg,type="success")=>{ setToast({msg,type}); setTimeout(()=>setToast(null),2800); };
+
+  const isManager   = user?.role==="manager";
+  const isAccountant= user?.role==="accountant";
+
+  // ── Single source of truth for balance calculation ──────────────────
+  // Rules:
+  // 1. If manager manually set a value > 0 → always use that
+  // 2. If no manual value (or manual value = 0) → use first profit of today
+  // 3. If no profits exist → opening balance = 0, not set
+  const recalcBalance = (txnList) => {
+    const manuallySet = localStorage.getItem("exp_manually_set");
+    const manualVal   = parseFloat(localStorage.getItem("exp_manual_value") || "0");
+    if(manuallySet && manualVal > 0){
+      setStartingAmount(manualVal);
+      setStartingSet(true);
+      localStorage.setItem("exp_starting", manualVal);
+      localStorage.setItem("exp_starting_set","1");
+      return;
+    }
+    // Auto mode: find first (earliest) income of today
+    const todayStr = new Date().toISOString().split("T")[0];
+    const todayIncome = [...txnList]
+      .filter(t => t.type==="income" && t.datetime.startsWith(todayStr))
+      .sort((a,b) => new Date(a.datetime) - new Date(b.datetime)); // sort ascending = earliest first
+    if(todayIncome.length > 0){
+      const first = todayIncome[0];
+      setStartingAmount(first.amount);
+      setStartingSet(true);
+      localStorage.setItem("exp_starting", first.amount);
+      localStorage.setItem("exp_starting_set","1");
+    } else {
+      setStartingAmount(0);
+      setStartingSet(false);
+      localStorage.removeItem("exp_starting");
+      localStorage.removeItem("exp_starting_set");
+    }
+  };
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    try {
+      const txns = JSON.parse(localStorage.getItem("exp_txns") || "[]");
+      setTransactions(txns);
+      recalcBalance(txns);
+    } catch(e){}
+    showToast("Refreshed!");
+    setTimeout(() => setRefreshing(false), 700);
+  };
+
+  const [filterDate, setFilterDate] = useState(new Date().toISOString().split("T")[0]);
+  useEffect(()=>{ localStorage.setItem("exp_txns",JSON.stringify(transactions)); },[transactions]);
+
+  // Manager manually sets opening balance
+  const setStartingAmountHandler=()=>{
+    const val=parseFloat(startInput);
+    if(isNaN(val)||val<0) return showToast("Enter a valid amount","error");
+    if(val > 0){
+      localStorage.setItem("exp_manually_set","1");
+      localStorage.setItem("exp_manual_value", val);
+      setStartingAmount(val); setStartingSet(true);
+      localStorage.setItem("exp_starting",val); localStorage.setItem("exp_starting_set","1");
+      showToast("Opening balance set!");
+    } else {
+      // 0 entered — clear manual, auto-calc from first profit
+      localStorage.removeItem("exp_manually_set");
+      localStorage.removeItem("exp_manual_value");
+      const txns = JSON.parse(localStorage.getItem("exp_txns")||"[]");
+      recalcBalance(txns);
+      showToast("Balance set to 0 — first profit will be used as opening balance.");
+    }
+    setStartInput("");
+  };
+
+  // Manager edits existing balance
+  const saveEditedBalance=()=>{
+    const val=parseFloat(balanceInput);
+    if(isNaN(val)||val<0) return showToast("Enter a valid amount","error");
+    if(val > 0){
+      localStorage.setItem("exp_manually_set","1");
+      localStorage.setItem("exp_manual_value", val);
+      setStartingAmount(val); setStartingSet(true);
+      localStorage.setItem("exp_starting",val); localStorage.setItem("exp_starting_set","1");
+      showToast("Balance updated!");
+    } else {
+      localStorage.removeItem("exp_manually_set");
+      localStorage.removeItem("exp_manual_value");
+      const txns = JSON.parse(localStorage.getItem("exp_txns")||"[]");
+      recalcBalance(txns);
+      showToast("Balance set to 0 — first profit will be used as opening balance.");
+    }
+    setEditingBalance(false); setBalanceInput("");
+  };
+
+  const addTransaction=()=>{
+    if(!amount||parseFloat(amount)<=0) return showToast("Enter a valid amount","error");
+    if(txType==="income"&&!clientName.trim()) return showToast("Client name required","error");
+    if(txType==="expense"&&!memberName.trim()) return showToast("Member name required","error");
+    if(txType==="expense"&&!note.trim()) return showToast("Note is required for expenses","error");
+    const val=parseFloat(amount);
+    const tx={id:Date.now(),type:txType,amount:val,clientName:txType==="income"?clientName.trim():"",memberName:txType==="expense"?memberName.trim():"",expenseClient:txType==="expense"?expenseClient.trim():"",category:"Expense",note:note.trim(),datetime:new Date().toISOString(),addedBy:user?.username||"unknown"};
+    const newTxns = [tx, ...JSON.parse(localStorage.getItem("exp_txns")||"[]")];
+    setTransactions(prev=>{
+      const updated = [tx,...prev];
+      recalcBalance(updated);
+      return updated;
+    });
+    setAmount(""); setClientName(""); setMemberName(""); setNote(""); setExpenseClient("");
+    showToast(txType==="income"?"Profit added!":"Expense recorded!");
+  };
+
+  const deleteTransaction=(id)=>{
+    setTransactions(prev=>{
+      const updated = prev.filter(t=>t.id!==id);
+      recalcBalance(updated);
+      return updated;
+    });
+    showToast("Transaction removed");
+  };
+
+  const resetDay=()=>{
+    if(!window.confirm("Reset all data for a new day?")) return;
+    setTransactions([]); setStartingAmount(0); setStartingSet(false); setEditingBalance(false);
+    localStorage.removeItem("exp_txns"); localStorage.removeItem("exp_starting"); localStorage.removeItem("exp_starting_set"); localStorage.removeItem("exp_manually_set"); localStorage.removeItem("exp_manual_value");
+    showToast("New day started!");
+  };
+
+  const filteredTxns=transactions.filter(t=>t.datetime.startsWith(filterDate));
+  const totalIncome=filteredTxns.filter(t=>t.type==="income").reduce((s,t)=>s+t.amount,0);
+  const totalExpense=filteredTxns.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
+  const isToday = filterDate===new Date().toISOString().split("T")[0];
+  const manuallySet = localStorage.getItem("exp_manually_set");
+  const manualVal = parseFloat(localStorage.getItem("exp_manual_value")||"0");
+  // If manager set manual balance > 0: net = manualBalance + allIncome - expenses
+  // If auto mode (first profit = opening balance): net = allIncome - expenses (opening is already inside income)
+  const net = isToday
+    ? (manuallySet && manualVal > 0 ? manualVal + totalIncome - totalExpense : totalIncome - totalExpense)
+    : totalIncome - totalExpense;
+
+  const clientBreakdown={};
+  filteredTxns.filter(t=>t.type==="income").forEach(t=>{ clientBreakdown[t.clientName]=(clientBreakdown[t.clientName]||0)+t.amount; });
+  const memberBreakdown={};
+  filteredTxns.filter(t=>t.type==="expense").forEach(t=>{ const k=`${t.memberName} (${t.category})`; memberBreakdown[k]=(memberBreakdown[k]||0)+t.amount; });
+
+  const gold="#c9a84c", green="#4ade80", red="#f87171", bg="linear-gradient(135deg,#080b14 0%,#0d1b2a 60%,#080b14 100%)";
+
+  if(!user) return <LoginScreen onLogin={u=>{setUser(u);setView("dashboard");}} />;
+
+  const roleLabel = isManager ? "Manager" : isAccountant ? "Accountant" : (user?.username||"User");
+  const roleColor = isManager ? gold : isAccountant ? green : "#a0c4ff";
+
+  const SummaryView=()=>(
+    <div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:20,flexWrap:"wrap",gap:10}}>
+        <h2 style={{fontFamily:"'Playfair Display',serif",color:gold,fontSize:22}}>{isManager?"End of Day Summary":"Daily Summary"}</h2>
+        <input className="inp" type="date" style={{width:"auto"}} value={filterDate} onChange={e=>setFilterDate(e.target.value)}/>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:20}}>
+        <div className="card">
+          <h3 style={{color:green,fontSize:12,letterSpacing:1.5,textTransform:"uppercase",marginBottom:16}}>Income by Client</h3>
+          {Object.keys(clientBreakdown).length===0?(<p style={{color:"rgba(255,255,255,0.25)",fontSize:12}}>No income recorded.</p>)
+            :Object.entries(clientBreakdown).sort((a,b)=>b[1]-a[1]).map(([name,amt])=>(
+            <div key={name} style={{display:"flex",justifyContent:"space-between",padding:"10px 0",borderBottom:"1px solid rgba(255,255,255,0.05)"}}>
+              <span style={{fontSize:13}}>{name}</span>
+              <span style={{color:green,fontFamily:"'Playfair Display',serif"}}>+{formatCurrency(amt)}</span>
+            </div>
+          ))}
+          <div style={{display:"flex",justifyContent:"space-between",padding:"12px 0 0",marginTop:4}}>
+            <span style={{color:"rgba(255,255,255,0.4)",fontSize:11,textTransform:"uppercase",letterSpacing:1}}>Total Income</span>
+            <span style={{color:green,fontFamily:"'Playfair Display',serif",fontSize:18}}>+{formatCurrency(totalIncome)}</span>
+          </div>
+        </div>
+        <div className="card">
+          <h3 style={{color:red,fontSize:12,letterSpacing:1.5,textTransform:"uppercase",marginBottom:16}}>Expense by Member</h3>
+          {Object.keys(memberBreakdown).length===0?(<p style={{color:"rgba(255,255,255,0.25)",fontSize:12}}>No expenses recorded.</p>)
+            :Object.entries(memberBreakdown).sort((a,b)=>b[1]-a[1]).map(([key,amt])=>(
+            <div key={key} style={{display:"flex",justifyContent:"space-between",padding:"10px 0",borderBottom:"1px solid rgba(255,255,255,0.05)"}}>
+              <span style={{fontSize:13}}>{key}</span>
+              <span style={{color:red,fontFamily:"'Playfair Display',serif"}}>-{formatCurrency(amt)}</span>
+            </div>
+          ))}
+          <div style={{display:"flex",justifyContent:"space-between",padding:"12px 0 0",marginTop:4}}>
+            <span style={{color:"rgba(255,255,255,0.4)",fontSize:11,textTransform:"uppercase",letterSpacing:1}}>Total Expense</span>
+            <span style={{color:red,fontFamily:"'Playfair Display',serif",fontSize:18}}>-{formatCurrency(totalExpense)}</span>
+          </div>
+        </div>
+      </div>
+      <div style={{marginTop:20,background:"rgba(201,168,76,0.05)",border:"1px solid rgba(201,168,76,0.2)",borderRadius:16,padding:"24px 28px"}}>
+        <h3 style={{color:gold,fontFamily:"'Playfair Display',serif",fontSize:20,marginBottom:18}}>Day Total</h3>
+        {[
+          ...(isManager?[["Opening Balance",formatCurrency(startingAmount),"rgba(255,255,255,0.6)"]]:[] ),
+          ["Total Income",`+${formatCurrency(totalIncome)}`,green],
+          ["Total Expenses",`-${formatCurrency(totalExpense)}`,red],
+          ["Net Balance",formatCurrency(net),net>=0?green:red],
+        ].map(([label,value,color])=>(
+          <div key={label} style={{display:"flex",justifyContent:"space-between",padding:"10px 0",borderBottom:"1px solid rgba(255,255,255,0.05)"}}>
+            <span style={{color:"rgba(255,255,255,0.5)",fontSize:13}}>{label}</span>
+            <span style={{color,fontFamily:"'Playfair Display',serif",fontSize:18}}>{value}</span>
+          </div>
+        ))}
+        <div style={{marginTop:14,padding:"14px 0 0"}}>
+          <span style={{color:net>=0?green:red,fontSize:13}}>{net>=0?"Profitable Day — Well done!":"Net Loss Today — Review expenses."}</span>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{minHeight:"100vh",background:bg,fontFamily:"'IBM Plex Mono',monospace",color:"#fff"}}>
+      <style>{`
+        *{box-sizing:border-box;margin:0;padding:0;}
+        html,body{background:#080b14!important;overflow-x:hidden;}
+        #root{min-height:100vh;background:linear-gradient(135deg,#080b14 0%,#0d1b2a 60%,#080b14 100%);}
+        ::-webkit-scrollbar{width:5px;} ::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.08);border-radius:3px;}
+        .nav-btn{background:none;border:none;color:rgba(255,255,255,0.4);cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1px;padding:8px 12px;border-radius:6px;transition:all 0.2s;text-transform:uppercase;white-space:nowrap;flex-shrink:0;}
+        .nav-btn.active{background:rgba(201,168,76,0.12);color:#c9a84c;border:1px solid rgba(201,168,76,0.2);}
+        .nav-btn:hover{color:#c9a84c;}
+        .card{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.07);border-radius:16px;padding:24px;}
+        .inp{background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:#fff;padding:12px 14px;border-radius:10px;font-family:'IBM Plex Mono',monospace;font-size:13px;width:100%;outline:none;transition:border-color 0.2s;}
+        .inp:focus{border-color:#c9a84c;}
+        .inp::placeholder{color:rgba(255,255,255,0.2);}
+        select.inp option{background:#0d1b2a;}
+        .btn{padding:11px 20px;border:none;border-radius:8px;cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:1px;transition:all 0.2s;}
+        .btn-gold{background:linear-gradient(135deg,#c9a84c,#a07830);color:#080b14;font-weight:bold;}
+        .btn-gold:hover{opacity:0.9;transform:translateY(-1px);}
+        .btn-ghost{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.5);border:1px solid rgba(255,255,255,0.1);}
+        .btn-ghost:hover{background:rgba(255,255,255,0.09);}
+        .btn-danger{background:rgba(248,113,113,0.1);color:#f87171;border:1px solid rgba(248,113,113,0.25);}
+        .btn-danger:hover{background:rgba(248,113,113,0.2);}
+        .tag{display:inline-block;padding:2px 9px;border-radius:20px;font-size:10px;letter-spacing:1px;text-transform:uppercase;}
+        .tx-row{display:flex;justify-content:space-between;align-items:flex-start;padding:14px 0;border-bottom:1px solid rgba(255,255,255,0.04);animation:fadeIn 0.3s ease;}
+        @keyframes fadeIn{from{opacity:0;transform:translateY(5px);}to{opacity:1;transform:translateY(0);}}
+        .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);padding:12px 28px;border-radius:30px;font-size:12px;z-index:999;white-space:nowrap;animation:toastIn 0.3s ease;pointer-events:none;}
+        @keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(8px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}
+        .type-toggle{display:flex;background:rgba(0,0,0,0.3);border-radius:8px;padding:4px;}
+        .type-btn{flex:1;padding:10px;border:none;border-radius:6px;cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1px;transition:all 0.2s;text-transform:uppercase;}
+        .stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:28px;}
+        .stat-card{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:18px 16px;position:relative;}
+        .edit-bal-btn{position:absolute;top:10px;right:10px;background:rgba(201,168,76,0.1);border:1px solid rgba(201,168,76,0.2);color:#c9a84c;border-radius:6px;padding:3px 8px;font-size:10px;cursor:pointer;font-family:'IBM Plex Mono',monospace;transition:all 0.2s;}
+        .edit-bal-btn:hover{background:rgba(201,168,76,0.2);}
+        .lbl{color:rgba(255,255,255,0.35);font-size:10px;letter-spacing:1.5px;text-transform:uppercase;display:block;margin-bottom:7px;}
+        @keyframes spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}
+        .spin{animation:spin 0.6s ease;}
+        @media(max-width:680px){
+          .stats-grid{grid-template-columns:repeat(2,1fr);}
+          .nav-btn{font-size:10px;padding:6px 8px;}
+        }
+      `}</style>
+
+      {/* ── Header ── */}
+      <div style={{borderBottom:"1px solid rgba(255,255,255,0.06)",padding:"10px 20px",background:"rgba(8,11,20,0.85)",backdropFilter:"blur(12px)",position:"sticky",top:0,zIndex:100}}>
+        <div style={{maxWidth:960,margin:"0 auto",display:"flex",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:"8px 12px"}}>
+          <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
+            <span style={{fontSize:18}}>💼</span>
+            <span style={{fontFamily:"'Playfair Display',serif",color:gold,fontSize:20}}>Expensio</span>
+            <span style={{background:`rgba(${isManager?"201,168,76":isAccountant?"74,222,128":"160,196,255"},0.1)`,color:roleColor,fontSize:10,padding:"3px 10px",borderRadius:20,letterSpacing:1.5,textTransform:"uppercase",flexShrink:0,border:`1px solid ${roleColor}30`}}>
+              {roleLabel}
+            </span>
+          </div>
+          <div style={{display:"flex",gap:4,alignItems:"center",flexShrink:0}}>
+            <button className={`nav-btn${view==="dashboard"?" active":""}`} onClick={()=>setView("dashboard")}>Ledger</button>
+            <button className={`nav-btn${view==="add"?" active":""}`} onClick={()=>setView("add")}>Add</button>
+            <button className={`nav-btn${view==="summary"?" active":""}`} onClick={()=>setView("summary")}>Summary</button>
+            <button className="nav-btn" onClick={handleRefresh} style={{color:"rgba(160,196,255,0.8)",border:"1px solid rgba(160,196,255,0.15)",borderRadius:6,transition:"transform 0.5s"}}>
+              <span style={{display:"inline-block",transform:refreshing?"rotate(360deg)":"rotate(0deg)",transition:"transform 0.6s ease"}}>⟳</span> Refresh
+            </button>
+            <button className="nav-btn" onClick={()=>setUser(null)} style={{color:"rgba(248,113,113,0.7)",border:"1px solid rgba(248,113,113,0.2)",borderRadius:6}}>Exit</button>
+          </div>
+        </div>
+      </div>
+
+      <div style={{maxWidth:960,margin:"0 auto",padding:"28px 20px"}}>
+
+        {/* Morning Banner — Manager only */}
+        {!startingSet&&isManager&&(
+          <div style={{background:"rgba(201,168,76,0.06)",border:"1px solid rgba(201,168,76,0.2)",borderRadius:12,padding:"14px 20px",marginBottom:24,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+            <span style={{color:gold,fontSize:13}}>🌅 Set today's opening balance:</span>
+            <input className="inp" style={{width:160}} type="number" placeholder="0.00" value={startInput} onChange={e=>setStartInput(e.target.value)} onKeyDown={e=>e.key==="Enter"&&setStartingAmountHandler()}/>
+            <button className="btn btn-gold" onClick={setStartingAmountHandler}>Set Amount</button>
+          </div>
+        )}
+
+        {/* Edit Balance (Manager only) */}
+        {editingBalance&&isManager&&(
+          <div style={{background:"rgba(201,168,76,0.06)",border:"1px solid rgba(201,168,76,0.25)",borderRadius:12,padding:"14px 20px",marginBottom:24,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+            <span style={{color:gold,fontSize:13}}>Edit opening balance:</span>
+            <input className="inp" style={{width:180}} type="number" placeholder={`Current: ${formatCurrency(startingAmount)}`} value={balanceInput} onChange={e=>setBalanceInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")saveEditedBalance();if(e.key==="Escape"){setEditingBalance(false);setBalanceInput("");}}} autoFocus/>
+            <button className="btn btn-gold" onClick={saveEditedBalance}>Save</button>
+            <button className="btn btn-ghost" onClick={()=>{setEditingBalance(false);setBalanceInput("");}}>Cancel</button>
+          </div>
+        )}
+
+        {/* Stats */}
+        <div className="stats-grid">
+          {[
+            {label:"Opening Balance",value:formatCurrency(startingAmount),color:"rgba(255,255,255,0.8)",icon:"🌅",border:"rgba(255,255,255,0.1)",editable:true},
+            {label:"Total Profit",value:formatCurrency(totalIncome),color:green,icon:"📈",border:"rgba(74,222,128,0.2)",editable:false},
+            {label:"Total Expense",value:formatCurrency(totalExpense),color:red,icon:"📉",border:"rgba(248,113,113,0.2)",editable:false},
+            {label:"Net Balance",value:formatCurrency(net),color:net>=0?green:red,icon:net>=0?"✅":"⚠️",border:net>=0?"rgba(74,222,128,0.2)":"rgba(248,113,113,0.2)",editable:false},
+          ].map(s=>(
+            <div key={s.label} className="stat-card" style={{borderColor:s.border}}>
+              {isManager&&s.editable&&startingSet&&(
+                <button className="edit-bal-btn" onClick={()=>{setEditingBalance(true);setBalanceInput(startingAmount);}}>Edit</button>
+              )}
+              <div style={{fontSize:20,marginBottom:8}}>{s.icon}</div>
+              <div style={{color:"rgba(255,255,255,0.35)",fontSize:10,letterSpacing:1.5,textTransform:"uppercase",marginBottom:6}}>{s.label}</div>
+              <div style={{color:s.color,fontSize:18,fontFamily:"'Playfair Display',serif",wordBreak:"break-all"}}>{s.value}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Add Transaction */}
+        {view==="add"&&(
+          <div style={{display:"flex",justifyContent:"center"}}>
+            <div className="card" style={{width:"100%",maxWidth:520}}>
+              <h2 style={{fontFamily:"'Playfair Display',serif",color:gold,marginBottom:22,fontSize:20}}>Add Transaction</h2>
+              <div className="type-toggle" style={{marginBottom:18}}>
+                {["income","expense"].map(t=>(
+                  <button key={t} className="type-btn" onClick={()=>setTxType(t)}
+                    style={{background:txType===t?(t==="income"?"rgba(74,222,128,0.15)":"rgba(248,113,113,0.15)"):"transparent",color:txType===t?(t==="income"?green:red):"rgba(255,255,255,0.3)",border:txType===t?`1px solid ${t==="income"?"rgba(74,222,128,0.3)":"rgba(248,113,113,0.3)"}`:"1px solid transparent"}}>
+                    {t==="income"?"Profit / Income":"Expense"}
+                  </button>
+                ))}
+              </div>
+              <div style={{display:"flex",flexDirection:"column",gap:16}}>
+                <div><label className="lbl">Amount (₹)</label><input className="inp" type="number" placeholder="0.00" value={amount} onChange={e=>setAmount(e.target.value)}/></div>
+                {txType==="income"?(
+                  <div><label className="lbl">Client Name *</label><input className="inp" placeholder="e.g. Rajesh Kumar / ABC Corp" value={clientName} onChange={e=>setClientName(e.target.value)}/></div>
+                ):(
+                  <React.Fragment>
+                    <div><label className="lbl">Member Name *</label><input className="inp" placeholder="e.g. Employee Name" value={memberName} onChange={e=>setMemberName(e.target.value)}/></div>
+
+                    <div><label className="lbl">Client (optional)</label><input className="inp" placeholder="e.g. Vendor / Supplier name" value={expenseClient} onChange={e=>setExpenseClient(e.target.value)}/></div>
+                  </React.Fragment>
+                )}
+                <div><label className="lbl">Note {txType==="expense"?"*":"(optional)"}</label><input className="inp" placeholder={txType==="expense"?"Description (required)...":"Description..."} value={note} onChange={e=>setNote(e.target.value)} onKeyDown={e=>e.key==="Enter"&&addTransaction()}/></div>
+                <button className="btn btn-gold" onClick={addTransaction} style={{width:"100%",padding:15,fontSize:13,letterSpacing:2,borderRadius:10,boxShadow:"0 4px 20px rgba(201,168,76,0.25)",marginTop:4}}>
+                  + ADD TRANSACTION
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Ledger */}
+        {view==="dashboard"&&(
+          <div>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:18,flexWrap:"wrap",gap:10}}>
+              <h2 style={{fontFamily:"'Playfair Display',serif",color:gold,fontSize:20}}>Transaction Ledger</h2>
+              <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+                <input className="inp" type="date" style={{width:"auto"}} value={filterDate} onChange={e=>setFilterDate(e.target.value)}/>
+                {isManager&&<button className="btn btn-danger" style={{fontSize:11}} onClick={resetDay}>New Day</button>}
+              </div>
+            </div>
+            {filteredTxns.length===0?(
+              <div style={{textAlign:"center",padding:"60px 0",color:"rgba(255,255,255,0.15)",fontSize:13}}>
+                <div style={{fontSize:40,marginBottom:12}}>📭</div>No transactions for this date.
+              </div>
+            ):(
+              <div className="card" style={{padding:"4px 20px"}}>
+                {filteredTxns.map(t=>(
+                  <div key={t.id} className="tx-row">
+                    <div style={{display:"flex",gap:14,alignItems:"flex-start"}}>
+                      <div style={{width:36,height:36,borderRadius:10,background:t.type==="income"?"rgba(74,222,128,0.1)":"rgba(248,113,113,0.1)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:15,flexShrink:0}}>
+                        {t.type==="income"?"📈":"📉"}
+                      </div>
+                      <div>
+                        <div style={{fontSize:14,color:"#fff",marginBottom:3}}>
+                          {t.type==="income"?t.clientName:t.memberName}
+  
+                          {t.type==="expense"&&t.expenseClient&&<span className="tag" style={{marginLeft:4,background:"rgba(201,168,76,0.08)",color:"rgba(201,168,76,0.7)"}}>{t.expenseClient}</span>}
+                        </div>
+                        {t.note&&<div style={{fontSize:11,color:"rgba(255,255,255,0.3)",marginBottom:3}}>{t.note}</div>}
+                        <div style={{fontSize:11,color:"rgba(255,255,255,0.2)"}}>{formatDateTime(t.datetime)}{t.addedBy&&` · ${t.addedBy}`}</div>
+                      </div>
+                    </div>
+                    <div style={{display:"flex",alignItems:"center",gap:12,flexShrink:0}}>
+                      <span style={{fontFamily:"'Playfair Display',serif",fontSize:17,color:t.type==="income"?green:red}}>
+                        {t.type==="income"?"+":"-"}{formatCurrency(t.amount)}
+                      </span>
+                      {isManager&&(
+                        <button onClick={()=>deleteTransaction(t.id)} style={{background:"none",border:"none",color:"rgba(255,255,255,0.15)",cursor:"pointer",fontSize:14,padding:"2px 4px"}}>✕</button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {view==="summary"&&<SummaryView/>}
+      </div>
+
+      {toast&&(
+        <div className="toast" style={{background:toast.type==="error"?"rgba(248,113,113,0.92)":"rgba(74,222,128,0.92)",color:"#080b14",fontWeight:500}}>
+          {toast.msg}
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
